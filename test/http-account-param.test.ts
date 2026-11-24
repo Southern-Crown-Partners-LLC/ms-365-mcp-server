@@ -11,11 +11,11 @@
  *  - stdio / --trust-proxy-auth account routing is unchanged
  */
 import type { AccountInfo, Configuration } from '@azure/msal-node';
+import { McpServer } from '@modelcontextprotocol/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { registerGraphTools } from '../src/graph-tools.js';
-import GraphClient from '../src/graph-client.js';
 import AuthManager from '../src/auth.js';
+import GraphClient from '../src/graph-client.js';
+import { registerGraphTools } from '../src/graph-tools.js';
 import { requestContext } from '../src/request-context.js';
 
 vi.mock('../src/logger.js', () => ({
@@ -64,7 +64,7 @@ describe('Discussion #467: account parameter in HTTP/OAuth mode', () => {
     capturedHandler = undefined;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.spyOn(server, 'tool').mockImplementation(((...args: any[]) => {
+    vi.spyOn(server, 'registerTool').mockImplementation(((...args: any[]) => {
       const name = args[0];
       const handler = args[args.length - 1];
       if (name === 'list-mail-messages' && typeof handler === 'function') {
@@ -83,6 +83,7 @@ describe('Discussion #467: account parameter in HTTP/OAuth mode', () => {
       ok: true,
       status: 200,
       text: async () => JSON.stringify({ value: [] }),
+      arrayBuffer: async () => new TextEncoder().encode(JSON.stringify({ value: [] })).buffer,
       headers: new Headers(),
     }));
     global.fetch = fetchSpy;
@@ -95,10 +96,11 @@ describe('Discussion #467: account parameter in HTTP/OAuth mode', () => {
     };
 
     const graphClient = new GraphClient(mockAuthManager as any, mockSecrets);
-    registerGraphTools(server, graphClient, false, undefined, false, mockAuthManager as any, true, [
-      'user1@domain.com',
-      'user2@domain.com',
-    ]);
+    registerGraphTools(server, graphClient, {
+      authManager: mockAuthManager as any,
+      multiAccount: true,
+      accountNames: ['user1@domain.com', 'user2@domain.com'],
+    });
     expect(capturedHandler).toBeDefined();
     return { fetchSpy, mockAuthManager };
   }
@@ -185,7 +187,7 @@ describe('Discussion #467: list-accounts tip in OAuth bearer mode', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let listAccountsHandler: ((...args: any[]) => any) | undefined;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.spyOn(server, 'tool').mockImplementation(((...args: any[]) => {
+    vi.spyOn(server, 'registerTool').mockImplementation(((...args: any[]) => {
       const name = args[0];
       const handler = args[args.length - 1];
       if (name === 'list-accounts' && typeof handler === 'function') {

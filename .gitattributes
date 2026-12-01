@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Force LF in the repo for vendored dist/ output, regardless of platform.
 # Without this, dist/ committed from Windows ends up with CRLF in the repo;
 # the verify-dist CI workflow on Ubuntu rebuilds with LF and the byte-level
@@ -6,3 +7,6 @@ dist/** text eol=lf
 
 # Treat lockfile as text-lf to keep deterministic across platforms.
 package-lock.json text eol=lf
+=======
+* text=auto eol=lf
+>>>>>>> upstream/main

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseArgs } from '../src/cli.js';
-import { registerGraphTools } from '../src/graph-tools.js';
 import type { GraphClient } from '../src/graph-client.js';
+import { registerGraphTools, UTILITY_TOOLS } from '../src/graph-tools.js';
 
 vi.mock('../src/cli.js', () => {
   const parseArgsMock = vi.fn();
@@ -60,7 +60,13 @@ vi.mock('../src/logger.js', () => {
 });
 
 describe('Read-Only Mode', () => {
-  let mockServer: { tool: ReturnType<typeof vi.fn> };
+  let mockServer: { registerTool: ReturnType<typeof vi.fn> };
+
+  const utilityNames = new Set(UTILITY_TOOLS.map((t) => t.name));
+  const registeredNames = () =>
+    mockServer.registerTool.mock.calls.map((call: unknown[]) => call[0] as string);
+  const graphToolNames = () => registeredNames().filter((name) => !utilityNames.has(name));
+  const utilityToolNames = () => registeredNames().filter((name) => utilityNames.has(name));
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -68,7 +74,7 @@ describe('Read-Only Mode', () => {
     delete process.env.READ_ONLY;
 
     mockServer = {
-      tool: vi.fn(),
+      registerTool: vi.fn(),
     };
   });
 
@@ -82,12 +88,14 @@ describe('Read-Only Mode', () => {
     const options = parseArgs();
     expect(options.readOnly).toBe(true);
 
-    registerGraphTools(mockServer, {} as GraphClient, options.readOnly);
+    registerGraphTools(mockServer, {} as GraphClient, { readOnly: options.readOnly });
 
-    // 1 GET endpoint + parse-teams-url + download-bytes + get-download-url
-    expect(mockServer.tool).toHaveBeenCalledTimes(4);
+    // 1 GET graph endpoint; parse-teams-url + download-bytes +
+    // download-bytes-to-file + get-download-url + read-mail-text utilities
+    expect(graphToolNames()).toHaveLength(1);
+    expect(utilityToolNames()).toHaveLength(5);
 
-    const toolCalls = mockServer.tool.mock.calls.map((call: unknown[]) => call[0]);
+    const toolCalls = mockServer.registerTool.mock.calls.map((call: unknown[]) => call[0]);
     expect(toolCalls).toContain('list-mail-messages');
     expect(toolCalls).not.toContain('send-mail');
     expect(toolCalls).not.toContain('delete-mail-message');
@@ -99,12 +107,15 @@ describe('Read-Only Mode', () => {
     const options = parseArgs();
     expect(options.readOnly).toBe(false);
 
-    registerGraphTools(mockServer, {} as GraphClient, options.readOnly);
+    registerGraphTools(mockServer, {} as GraphClient, { readOnly: options.readOnly });
 
     // 4 mocked endpoints (get-schedule skipped: workScopes only, no orgMode) + utilities
-    expect(mockServer.tool).toHaveBeenCalledTimes(7);
+    // (parse-teams-url, download-bytes, download-bytes-to-file, get-download-url,
+    // get-upload-url, read-mail-text)
+    expect(graphToolNames()).toHaveLength(4);
+    expect(utilityToolNames()).toHaveLength(6);
 
-    const toolCalls = mockServer.tool.mock.calls.map((call: unknown[]) => call[0]);
+    const toolCalls = mockServer.registerTool.mock.calls.map((call: unknown[]) => call[0]);
     expect(toolCalls).toContain('list-mail-messages');
     expect(toolCalls).toContain('send-mail');
     expect(toolCalls).toContain('delete-mail-message');
@@ -118,9 +129,13 @@ describe('Read-Only Mode', () => {
     const enabledToolsPattern = undefined;
     const orgMode = true;
 
-    registerGraphTools(mockServer, {} as GraphClient, readOnly, enabledToolsPattern, orgMode);
+    registerGraphTools(mockServer, {} as GraphClient, {
+      readOnly,
+      enabledTools: enabledToolsPattern,
+      orgMode,
+    });
 
-    const toolCalls = mockServer.tool.mock.calls.map((call: unknown[]) => call[0]);
+    const toolCalls = mockServer.registerTool.mock.calls.map((call: unknown[]) => call[0]);
 
     // GET endpoint should be registered
     expect(toolCalls).toContain('list-mail-messages');
@@ -134,18 +149,22 @@ describe('Read-Only Mode', () => {
     expect(toolCalls).not.toContain('update-mail-folder');
 
     // 2 graph tools (list-mail-messages + get-schedule) + utilities
-    expect(mockServer.tool).toHaveBeenCalledTimes(5);
+    // (parse-teams-url, download-bytes, download-bytes-to-file, get-download-url,
+    // read-mail-text)
+    expect(graphToolNames()).toHaveLength(2);
+    expect(utilityToolNames()).toHaveLength(5);
   });
 
   it('reports a readOnly POST endpoint as read-only, not destructive, in its hints', () => {
     // get-schedule is a POST with readOnly: true; its hints should reflect that it
     // is a read-only query rather than being derived from the POST verb alone.
-    registerGraphTools(mockServer, {} as GraphClient, false, undefined, true);
+    registerGraphTools(mockServer, {} as GraphClient, { orgMode: true });
 
     const annotationsFor = (alias: string) => {
-      const call = mockServer.tool.mock.calls.find((c: unknown[]) => c[0] === alias);
+      const call = mockServer.registerTool.mock.calls.find((c: unknown[]) => c[0] === alias);
       expect(call, `${alias} should be registered`).toBeDefined();
-      return call![3] as { readOnlyHint: boolean; destructiveHint: boolean };
+      return (call![1] as { annotations: { readOnlyHint: boolean; destructiveHint: boolean } })
+        .annotations;
     };
 
     const getSchedule = annotationsFor('get-schedule');
@@ -165,9 +184,13 @@ describe('Read-Only Mode', () => {
     const enabledToolsPattern = undefined;
     const orgMode = true;
 
-    registerGraphTools(mockServer, {} as GraphClient, readOnly, enabledToolsPattern, orgMode);
+    registerGraphTools(mockServer, {} as GraphClient, {
+      readOnly,
+      enabledTools: enabledToolsPattern,
+      orgMode,
+    });
 
-    const toolCalls = mockServer.tool.mock.calls.map((call: unknown[]) => call[0]);
+    const toolCalls = mockServer.registerTool.mock.calls.map((call: unknown[]) => call[0]);
 
     // PATCH is always blocked in read-only mode
     expect(toolCalls).not.toContain('update-mail-folder');
